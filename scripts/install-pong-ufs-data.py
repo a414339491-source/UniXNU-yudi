@@ -14,15 +14,19 @@ import struct
 import subprocess
 import tomllib
 
-# Pong's window and node are the fallback; board.toml [userdata] is this device's.
-FIRST_4K=0x413248
-LAST_4K=0x75a40ea
-DEVICE_4K='/dev/block/sda13'
-if (Path(__file__).resolve().parents[1]/'board.toml').is_file():
-    _userdata=tomllib.loads((Path(__file__).resolve().parents[1]/'board.toml').read_text()).get('userdata',{})
-    FIRST_4K=int(str(_userdata.get('first_lba',FIRST_4K)),0)
-    LAST_4K=int(str(_userdata.get('last_lba',LAST_4K)),0)
-    DEVICE_4K=_userdata.get('device',DEVICE_4K)
+# yudi hardening: there is NO fallback geometry. Pong's window and node used
+# to be the defaults here; a device repo without measured [userdata] values
+# now fails loudly instead of silently laying out another device's disk.
+_board = Path(__file__).resolve().parents[1]/'board.toml'
+_userdata = tomllib.loads(_board.read_text()).get('userdata', {}) if _board.is_file() else {}
+_missing = [k for k in ('first_lba', 'last_lba', 'device') if k not in _userdata]
+if _missing:
+    raise SystemExit('board.toml [userdata] is missing ' + ', '.join(_missing) +
+                     ': refusing to fall back to another device\'s geometry. '
+                     'Measure this device\'s userdata partition first.')
+FIRST_4K=int(str(_userdata['first_lba']),0)
+LAST_4K=int(str(_userdata['last_lba']),0)
+DEVICE_4K=_userdata['device']
 PARTITION_BYTES=(LAST_4K-FIRST_4K+1)*4096
 TARGET='/dev/block/by-name/userdata'
 

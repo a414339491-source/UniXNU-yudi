@@ -67,6 +67,9 @@ slide = "auto"
 roots = ["com.apple.kec.corecrypto", "com.apple.kec.pthread", "com.apple.filesystems.apfs",
          "com.apple.kec.Compression", "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib"]
 [firmware]
+# Stage-1 candidate: the FD is NOT built (compile-only scope: DTB + kernel +
+# prelink). The FD window in uefi-yudi Resources/Configs/yudi.toml is
+# TBD_ON_DEVICE (stock load window, unverified for this project).
 config = "yudi"
 dsc = "Platforms/Xiaomi/yudiPkg/yudi.dsc"
 fd = "Build/yudiPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
@@ -137,14 +140,16 @@ size_mib = 96
 # applog list trimmed to the services the trace reads. DarwinBoot copies the line into a
 # 1024-byte buffer and refuses more than 1000 bytes; keep the final assembled line within1023 bytes.
 kernel_args = [
+  # Stage-1 candidate hardening (review-driven): the signature/AMFI-relaxing
+  # arguments this list carried upstream (cs_enforcement_disable,
+  # amfi_get_out_of_my_way, cs_library_val_enable=0,
+  # pong_allow_unauthenticated_root) are REMOVED, and pong_ufs_readwrite is 0.
+  # The candidate build is compile-only (DTB + kernel + prelink) and never
+  # boots; these removals keep the shipped config free of them regardless.
   # yudi Stage-1: pong arguments with audio, USB and GPU scanout off; the UI renders in
   # software on the stock splash framebuffer. Touch is cut (no yudi Novatek binding yet).
   "keepsyms=1",
   "cpus=1",
-  "pong_allow_unauthenticated_root=1",
-  "cs_enforcement_disable=1",
-  "cs_library_val_enable=0",
-  "amfi_get_out_of_my_way=1",
   "-apfs_shared_datavolume",
   "debug=0x14e",
   "serial=0",
@@ -156,7 +161,7 @@ kernel_args = [
   # QCA6490 worker stays off as well.
   "pong_wifi=0",
   "pong_audio=0",
-  "pong_ufs_readwrite=1",
+  "pong_ufs_readwrite=0", # Stage-1 candidate: UFS read-only, no writes
   "ignition_level=1",
   "dyld_flags=0x8",
   "launchd_rd=md0",
@@ -186,6 +191,16 @@ kernel_args = [
 # schema_version 2 builds the ADT from the hardware DTS through devicetree.generate(); these keys
 # are the ones that function reads from [payload.adt]. The DarwinBoot allocation window is 4 GiB,
 # the window the first bring-up boot used.
+# UNCONFIRMED for yudi (review finding, do not treat as valid): 0x100000000 (4 GiB)
+# is liuqin's carried-over constant. Why the mismatch exists: the ADT memory
+# node can carry exactly ONE DRAM range, and yudi.dts exposes the largest
+# single bank, 0x840000000/0xC0000000 = 3 GiB (the other five banks are
+# reserved out). liuqin's exposed range was 5 GiB, so its 4 GiB DarwinBoot
+# allocation window fit inside it; on yudi a 4 GiB window exceeds the only
+# range XNU is told about, and no yudi-side source supports 4 GiB. The value
+# is left as-is pending determination (not silently aligned to 3 GiB);
+# the Stage-1 candidate build is compile-only and consumes it only as an
+# ADT constant in a payload this candidate never builds.
 owned_memory_size = "0x100000000"
 # The restore's own disk images are used unmodified, so /chosen/RAMDisk holds only the seed; the
 # three volumes come from the userdata image and XNU mounts them through the UFS root driver.
