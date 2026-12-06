@@ -1,0 +1,224 @@
+{
+  "format": "pong-sm8475-dram-v1",
+  "board": "yudi",
+  "physical_bytes": 12686721024,
+  "source": "DRAM: stock ABL /memory of the yudi 12 GB unit (public sm8450-mainline fdt yudi.dts, dual-source checked); reserved: stock V14.0.3.0.TMHCNXM base DTB (vendor_boot idx1 Cape SoC) 36 ranges + cont_splash overlay region + yudi ramoops carve-out 0x86000000/0x400000",
+  "dram": [
+    {
+      "base": "0x80000000",
+      "size": "0x6a000000"
+    },
+    {
+      "base": "0xf1400000",
+      "size": "0xec00000"
+    },
+    {
+      "base": "0x800000000",
+      "size": "0x39900000"
+    },
+    {
+      "base": "0x900000000",
+      "size": "0x180000000"
+    },
+    {
+      "base": "0x840000000",
+      "size": "0xc0000000"
+    },
+    {
+      "base": "0x839f00000",
+      "size": "0x1e00000"
+    }
+  ],
+  "reserved": [
+    {
+      "name": "stock:hyp_region@80000000",
+      "base": "0x80000000",
+      "size": "0x600000"
+    },
+    {
+      "name": "stock:xbl_dtlog_region@80600000",
+      "base": "0x80600000",
+      "size": "0x40000"
+    },
+    {
+      "name": "stock:aop_image_region@80800000",
+      "base": "0x80800000",
+      "size": "0x60000"
+    },
+    {
+      "name": "stock:aop_cmd_db_region@80860000",
+      "base": "0x80860000",
+      "size": "0x20000"
+    },
+    {
+      "name": "stock:aop_config_region@80880000",
+      "base": "0x80880000",
+      "size": "0x20000"
+    },
+    {
+      "name": "stock:tme_crash_dump_region@808a0000",
+      "base": "0x808a0000",
+      "size": "0x40000"
+    },
+    {
+      "name": "stock:tme_log_region@808e0000",
+      "base": "0x808e0000",
+      "size": "0x4000"
+    },
+    {
+      "name": "stock:uefi_log_region@808e4000",
+      "base": "0x808e4000",
+      "size": "0x10000"
+    },
+    {
+      "name": "stock:smem_region@80900000",
+      "base": "0x80900000",
+      "size": "0x200000"
+    },
+    {
+      "name": "stock:cpucp_fw_region@80b00000",
+      "base": "0x80b00000",
+      "size": "0x100000"
+    },
+    {
+      "name": "stock:cdsp_secure_heap_region@80c00000",
+      "base": "0x80c00000",
+      "size": "0x4600000"
+    },
+    {
+      "name": "stock:video_region@85700000",
+      "base": "0x85700000",
+      "size": "0x700000"
+    },
+    {
+      "name": "yudi:ramoops_region@86000000",
+      "base": "0x86000000",
+      "size": "0x400000"
+    },
+    {
+      "name": "stock:slpi_region@88000000",
+      "base": "0x88000000",
+      "size": "0x1900000"
+    },
+    {
+      "name": "stock:cdsp_region@89900000",
+      "base": "0x89900000",
+      "size": "0x2000000"
+    },
+    {
+      "name": "stock:ipa_fw_region@8b900000",
+      "base": "0x8b900000",
+      "size": "0x10000"
+    },
+    {
+      "name": "stock:ipa_gsi_region@8b910000",
+      "base": "0x8b910000",
+      "size": "0xa000"
+    },
+    {
+      "name": "stock:gpu_microcode_region@8b91a000",
+      "base": "0x8b91a000",
+      "size": "0x2000"
+    },
+    {
+      "name": "stock:spss_region_region@8ba00000",
+      "base": "0x8ba00000",
+      "size": "0x180000"
+    },
+    {
+      "name": "stock:spu_tz_shared_mem@8bb80000",
+      "base": "0x8bb80000",
+      "size": "0x60000"
+    },
+    {
+      "name": "stock:spu_modem_shared_mem@8bbe0000",
+      "base": "0x8bbe0000",
+      "size": "0x20000"
+    },
+    {
+      "name": "stock:mpss_region@8bc00000",
+      "base": "0x8bc00000",
+      "size": "0x13200000"
+    },
+    {
+      "name": "stock:cvp_region@9ee00000",
+      "base": "0x9ee00000",
+      "size": "0x700000"
+    },
+    {
+      "name": "stock:camera_region@9f500000",
+      "base": "0x9f500000",
+      "size": "0x800000"
+    },
+    {
+      "name": "stock:adsp_region@9fd00000",
+      "base": "0x9fd00000",
+      "size": "0x3100000"
+    },
+    {
+      "name": "stock:xbl_ramdump_region@a6b80000",
+      "base": "0xa6b80000",
+      "size": "0x280000"
+    },
+    {
+      "name": "stock:xbl_sc_region@a6e00000",
+      "base": "0xa6e00000",
+      "size": "0x40000"
+    },
+    {
+      "name": "stock:global_sync_region@a6f00000",
+      "base": "0xa6f00000",
+      "size": "0x100000"
+    },
+    {
+      "name": "yudi:splash_region@b8000000",
+      "base": "0xb8000000",
+      "size": "0x2b00000"
+    },
+    {
+      "name": "stock:qheebsp_reserved_region@e0000000",
+      "base": "0xe0000000",
+      "size": "0x600000"
+    },
+    {
+      "name": "stock:cpusys_vm_region@e0600000",
+      "base": "0xe0600000",
+      "size": "0x400000"
+    },
+    {
+      "name": "stock:hyp_reserved_region@e0a00000",
+      "base": "0xe0a00000",
+      "size": "0x100000"
+    },
+    {
+      "name": "stock:trust_ui_vm_qrtr@e55f3000",
+      "base": "0xe55f3000",
+      "size": "0x9000"
+    },
+    {
+      "name": "stock:trust_ui_vm_vblk0_ring@e55fc000",
+      "base": "0xe55fc000",
+      "size": "0x4000"
+    },
+    {
+      "name": "stock:trust_ui_vm_swiotlb@e5600000",
+      "base": "0xe5600000",
+      "size": "0x100000"
+    },
+    {
+      "name": "stock:tz_stat_region@e8800000",
+      "base": "0xe8800000",
+      "size": "0x100000"
+    },
+    {
+      "name": "stock:tags_region@e8900000",
+      "base": "0xe8900000",
+      "size": "0x1200000"
+    },
+    {
+      "name": "stock:qtee_region@e9b00000",
+      "base": "0xe9b00000",
+      "size": "0x500000"
+    }
+  ]
+}
