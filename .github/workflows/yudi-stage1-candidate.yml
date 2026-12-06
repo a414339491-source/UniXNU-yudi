@@ -1,0 +1,487 @@
+# yudi-stage1-candidate.yml — CANDIDATE / DO NOT BOOT.
+#
+# Stage-1 candidate pre-build for UniXNU-yudi (Xiaomi Pad 6 Max 14, SM8475,
+# Darwin 24 / iPadOS 18.7.10 22H374) on a PUBLIC repository: standard
+# macos-15-intel runners are free and unlimited for public repos.
+#
+# Placement: .github/workflows/yudi-stage1-candidate.yml in
+# a414339491-source/UniXNU-yudi (this repo). Manual dispatch only.
+#
+# Differences vs the verified liuqin baseline (private repo, runs
+# 47609200253 / 47612214342, second run fully green):
+#   * The board defconfig ships CONFIG_XNU_PONG_WIFI=n and
+#     CONFIG_XNU_PONG_BACKLIGHT=n natively, so there is no config-override
+#     step; a verify step greps both =n lines into the log instead.
+#   * The native-sources step is GONE: with Wi-Fi and backlight both off,
+#     build-xnu-ipados18.sh never resolves the sheng package (its preflight
+#     gate is an OR over the two flags), so the fetch has no consumer.
+#   * The ccache steps are GONE: on the pong build path the build script
+#     filters XNU_* out of the child environment, so the ccache shim never
+#     sees a compile (measured: 0 calls in both baseline runs).
+#   * The UEFI checkout is this project's own fork, a414339491-source/uefi-yudi.
+#
+# Red lines for this public repo: no stock Xiaomi binaries, no radio
+# firmware, no IPSW files and no closed Binaries packages are ever committed
+# or uploaded; artifacts are <1 MB of plain text only. UNIXNU_UNIQUE_CHIP_ID
+# is the BUILD-ONLY placeholder "deadbeef"; board.toml keeps
+# unique_chip_id = "required". GOP geometry in the board data is a
+# CANDIDATE placeholder pending the real-device probe.
+# This build is: CANDIDATE / DO NOT BOOT, placeholder chip id,
+# CONFIG_XNU_PONG_WIFI=n, CONFIG_XNU_PONG_BACKLIGHT=n.
+#
+# v2 (review-driven narrowing): the build is COMPILE-ONLY. It runs the
+# upstream driver's own step selection, `unixnu build kernel prelink`,
+# plus a standalone dtc compile of the board DTS. It never runs
+# package.sh / `unixnu release`, and never builds the package, firmware,
+# payload or userdata steps, so no payload image, no userdata layout and
+# no installable/bootable artifact can come out of this run.
+
+name: yudi-stage1-candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # ---- full-length pins; nothing floats ----
+  UNIXNU_REF: c96b29975645b711dc06bc435c3ad27321ce817c
+  YUDI_UEFI_REF: 9ae0d2dbc4d5533b2c9871acab66cd3f8b83c2f7
+  SOC_SEED_REF: e0030d06d78da5b3a92be23a97081535627d1286
+  # soc-seed is not checked out by this workflow: the device feeds.toml
+  # resolves it during the build, pinned at SOC_SEED_REF (recorded here
+  # so the run log states the expected value).
+  BOARD: yudi
+  CONFIG: yudi_ipados18
+  OS_PROFILE: ipados-18.7.10-22H374
+  PRELINK: "true"
+  LLVM_KEG: /usr/local/opt/llvm@18
+  LLD_KEG: /usr/local/opt/lld
+  # BUILD-ONLY PLACEHOLDER, DO NOT BOOT: see header.
+  UNIXNU_UNIQUE_CHIP_ID: "deadbeef"
+
+jobs:
+  package:
+    name: yudi Stage-1 candidate (kernel + prelink, CANDIDATE)
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - name: toolchain versions (record)
+        run: |
+          set -uo pipefail
+          sw_vers || true
+          xcode-select -p || true
+          xcodebuild -version || true
+          /usr/bin/clang --version | head -2 || true
+          python3 --version || true
+          echo "soc-seed expected at ${SOC_SEED_REF} (resolved by device feeds)"
+          echo "candidate flags: CANDIDATE / DO NOT BOOT, placeholder chip id, CONFIG_XNU_PONG_WIFI=n, CONFIG_XNU_PONG_BACKLIGHT=n"
+
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.UNIXNU_REF }}
+          path: UniXNU
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: a414339491-source/uefi-yudi
+          ref: ${{ env.YUDI_UEFI_REF }}
+          path: uefi-yudi
+
+      - name: verify checkout pins
+        run: |
+          set -euo pipefail
+          echo "device HEAD: $(git -C device rev-parse HEAD)"
+          test "$(git -C UniXNU rev-parse HEAD)" = "${UNIXNU_REF}"
+          test "$(git -C uefi-yudi rev-parse HEAD)" = "${YUDI_UEFI_REF}"
+          grep -q "${SOC_SEED_REF}" device/feeds.toml
+          echo "all pins verified"
+
+      - name: reclaim disk
+        run: |
+          set -euo pipefail
+          selected="$(xcode-select -p)"
+          need=$((80 * 1024 * 1024))
+          avail="$(df -k / | awk 'NR==2 {print $4}')"
+          echo "avail_kb=${avail} need_kb=${need}"
+          if [ "$avail" -lt "$need" ]; then
+            for app in /Applications/Xcode*.app; do
+              [ -d "$app" ] || continue
+              case "$selected" in
+                "$app"/*) echo "keep $app" ;;
+                *) echo "remove $app"; sudo rm -rf "$app" ;;
+              esac
+            done
+          fi
+          sudo rm -rf /Library/Developer/CoreSimulator/Caches /Library/Developer/CoreSimulator/Devices || true
+          rm -rf "$HOME/Library/Developer/CoreSimulator" "$HOME/Library/Developer/Xcode/DerivedData" || true
+          df -h
+
+      - name: tools
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          command -v 7zz >/dev/null || brew install sevenzip
+          python3 -m pip install --user --disable-pip-version-check pyhpke \
+            || python3 -m pip install --break-system-packages --disable-pip-version-check pyhpke
+          brew install dtc lzfse mtools nasm acpica
+          if [ ! -x "${LLD_KEG}/bin/lld-link" ]; then
+            brew install lld
+            ls "${LLD_KEG}/bin/"
+          fi
+          # Fallbacks: the keg must exist with its tools beside it, and
+          # unifdef is a separate formula on current images.
+          if [ ! -x "${LLVM_KEG}/bin/clang" ]; then
+            brew install llvm@18
+          fi
+          command -v unifdef >/dev/null || brew install unifdef
+          ok=1
+          for t in dtc lzfse mformat mcopy nasm iasl cmake ninja make unifdef python3; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          for t in clang llvm-nm llvm-objcopy llvm-objdump llvm-strip llvm-lib llvm-rc; do
+            [ -x "${LLVM_KEG}/bin/${t}" ] || { echo "missing tool: ${LLVM_KEG}/bin/${t}"; ok=0; }
+          done
+          for t in lld-link ld64.lld; do
+            [ -x "${LLD_KEG}/bin/${t}" ] || { echo "missing tool: ${LLD_KEG}/bin/${t}"; ok=0; }
+          done
+          dtc --version
+          [ "$ok" = 1 ]
+
+      - name: build inputs
+        run: |
+          set -euo pipefail
+          # No userdata job in this baseline: upstream's own fallback writes
+          # uuid5 placeholder volume UUIDs and marks the run not flashable.
+          if [ -s device/ci-volume-layout.json ]; then
+            cp -f device/ci-volume-layout.json ci-volume-layout.json
+            echo 'volume layout: the userdata image of this run'
+          else
+            python3 - <<'PY'
+          import json, uuid
+          from pathlib import Path
+          namespace = uuid.UUID('6f1b6a3e-7c2d-4a91-9e5b-0c4d8f2a1b77')
+          doc = {'ci_placeholder': True, 'build': '22H374', 'lba_bytes': 4096}
+          for role in ('os', 'systemos', 'data'):
+              doc[role] = {'uuid': str(uuid.uuid5(namespace, 'pong-%s' % role))}
+          Path('ci-volume-layout.json').write_text(json.dumps(doc, indent=2) + '\n')
+          print('volume layout: uuid5 placeholders, no userdata image in this run')
+          for role in ('os', 'systemos', 'data'):
+              print(' ', role, doc[role]['uuid'])
+          PY
+          fi
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          developer = subprocess.check_output(['xcode-select', '-p'], text=True).strip()
+          lines = ['# Written on the runner; not a developer machine path.',
+                   '[pong_build]',
+                   'tree = ' + json.dumps(str(Path('tree').resolve())),
+                   'developer_dir = ' + json.dumps(developer),
+                   'volume_layout = ' + json.dumps(str(Path('ci-volume-layout.json').resolve())),
+                   '']
+          Path('device/local.toml').write_text('\n'.join(lines))
+          print(Path('device/local.toml').read_text())
+          PY
+          {
+            printf 'PONG_VOLUME_LAYOUT=%s\n' "$PWD/ci-volume-layout.json"
+            printf 'PATH=%s:%s:%s\n' "${LLVM_KEG}/bin" "${LLD_KEG}/bin" "$PATH"
+          } >> "$GITHUB_ENV"
+
+      - name: install the OS profile and the component recipe
+        run: |
+          set -euo pipefail
+          python3 device/scripts/install-unixnu-inputs.py --unixnu UniXNU
+          # XNU 11417 has no BCM2837 machine config; the kit recipe builds PONG.
+          python3 device/scripts/patch-unixnu-kernel-step.py --unixnu UniXNU
+
+      - name: check the patch set
+        working-directory: device
+        run: |
+          set -euo pipefail
+          python3 scripts/check-xnu-patches.py
+
+      - name: verify Stage-1 config cuts (native in defconfig)
+        run: |
+          set -euo pipefail
+          # The yudi defconfig ships both cuts natively; this step only
+          # proves it in the log (no sed, no diff: the repo content is the
+          # auditable record).
+          cfg="device/configs/${CONFIG}_defconfig"
+          grep -n '^CONFIG_XNU_PONG_WIFI=n$' "$cfg"
+          grep -n '^CONFIG_XNU_PONG_BACKLIGHT=n$' "$cfg"
+          echo "Stage-1 cuts verified: WIFI=n, BACKLIGHT=n"
+
+      - name: compile DTB (dtc, standalone)
+        run: |
+          set -euo pipefail
+          # The board DTS plus the pinned soc-seed include, compiled with
+          # the real dtc — the exact check the offline review asked for.
+          # Default include dir inside the device repo is the soc-seed
+          # checkout the feeds resolver materialises (migration/format2/
+          # soc-seed/dts, pinned e0030d06); the script hard-fails if absent.
+          (cd device && python3 scripts/build-pong-hardware-dtb.py \
+            --source dts/yudi.dts --output "$RUNNER_TEMP/yudi.dtb")
+          ls -l "$RUNNER_TEMP/yudi.dtb"
+          dtc --version
+
+      - name: select defconfig and verify with status (explicit)
+        run: |
+          set -euo pipefail
+          # Explicit configuration selection, then read-back with the same
+          # -D and --os. defconfig WRITES the merged configuration to
+          # <out>/<board>/.config (cli.py cmd_defconfig -> config_path);
+          # status --json reports that path and whether it exists, so the
+          # check below proves a .config was actually generated — grepping
+          # the defconfig file's text would not.
+          python3 UniXNU/unixnu defconfig yudi_ipados18_defconfig \
+            -D device --os "${OS_PROFILE}"
+          python3 UniXNU/unixnu status --json \
+            -D device --os "${OS_PROFILE}" > "${RUNNER_TEMP}/unixnu-status.json"
+          python3 - "${RUNNER_TEMP}/unixnu-status.json" <<'PY'
+          import json, pathlib, sys
+          status = json.load(open(sys.argv[1]))
+          config = pathlib.Path(status["config_path"])
+          assert status["configured"] is True, "status says not configured"
+          assert status["configuration"] == "yudi_ipados18_defconfig", \
+              f"unexpected configuration: {status['configuration']}"
+          assert config.is_file() and config.stat().st_size > 0, f"generated config missing: {config}"
+          text = config.read_text()
+          for want in ("CONFIG_XNU_PONG_WIFI=n", "CONFIG_XNU_PONG_BACKLIGHT=n"):
+              assert want in text, f"{want} not in generated .config"
+          print(f"defconfig OK: {config} ({config.stat().st_size} bytes), cuts present")
+          PY
+
+      - name: build kernel + prelink ONLY (no package.sh, no release)
+        working-directory: device
+        env:
+          # BUILD-ONLY PLACEHOLDER, DO NOT BOOT (value from workflow env).
+          UNIXNU_UNIQUE_CHIP_ID: ${{ env.UNIXNU_UNIQUE_CHIP_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          UNIXNU_UEFI: ${{ github.workspace }}/uefi-yudi
+          UNIXNU_DEVICE: ${{ github.workspace }}/device
+          PONG_VOLUME_LAYOUT: ${{ github.workspace }}/ci-volume-layout.json
+          PONG_LLVM: ${{ env.LLVM_KEG }}/bin
+          UNIXNU_SHARED_XNU_BUILD: "0"
+        run: |
+          set -euo pipefail
+          jobs="$(sysctl -n hw.ncpu)"
+          echo "compile-only: unixnu build kernel prelink -j${jobs}"
+          # Step selection is the driver's own: naming only `kernel` and
+          # `prelink` means the package, firmware, payload and userdata
+          # steps are never entered (cli.py cmd_build dispatches per step).
+          python3 ../UniXNU/unixnu build kernel prelink \
+            -D . --os "${OS_PROFILE}" --uefi ../uefi-yudi -j "${jobs}" \
+            --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}" \
+            2>&1 | tee "${RUNNER_TEMP}/package.log"
+
+      - name: acceptance — kernel.macho exists and a prelink report was produced
+        run: |
+          set -euo pipefail
+          # HARD acceptance gates. Artifact location comes from the status
+          # read-back, never a hand-assembled path: status --json's "output"
+          # is the driver's work dir (config.py: work = out_root / board
+          # name), and prelink writes kernel/kernel.macho and its record
+          # kernel/kernel.json under it (kernel.py prelink). Evidence is
+          # ONLY that kernel.json: boot logs, kernel.map.json and
+          # kernel.failed.json are never consulted.
+          python3 - "${RUNNER_TEMP}/unixnu-status.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          status = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          work = pathlib.Path(status["output"])
+          macho = work / "kernel" / "kernel.macho"
+          record_path = work / "kernel" / "kernel.json"
+          assert macho.is_file() and macho.stat().st_size > 0, \
+              f"kernel.macho missing or empty: {macho}"
+          assert record_path.is_file(), f"prelink record missing: {record_path}"
+          raw = record_path.read_text()
+          assert raw.strip(), "prelink record is empty"
+          record = json.loads(raw)
+          data = macho.read_bytes()
+          digest = hashlib.sha256(data).hexdigest()
+          assert record.get("candidate_sha256") == digest, \
+              f"candidate_sha256 mismatch: record {record.get('candidate_sha256')} != macho {digest}"
+          assert record.get("candidate_bytes") == len(data), \
+              f"candidate_bytes mismatch: record {record.get('candidate_bytes')} != macho {len(data)}"
+          print(f"ACCEPTANCE OK: {macho} sha256 {digest}, {len(data)} bytes; record matches")
+          PY
+
+      - name: check the kernel the payload step patches (informational only)
+        run: |
+          set -euo pipefail
+          # Informational: this probe check skips by design when
+          # panic_screen=false; it is not an acceptance gate (see above).
+          macho="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"] + "/kernel/kernel.macho")' "${RUNNER_TEMP}/unixnu-status.json")"
+          python3 device/scripts/check-yudi-kernel-probe.py \
+            "$macho" \
+            --board device/board.toml || true
+
+      - name: Collect plain-text baseline evidence
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p collect/step-logs
+          {
+            echo "=== yudi Stage-1 candidate (CANDIDATE / DO NOT BOOT, placeholder chip id, CONFIG_XNU_PONG_WIFI=n, CONFIG_XNU_PONG_BACKLIGHT=n) ==="
+            echo "core    UniXNU            ${UNIXNU_REF}"
+            echo "device  UniXNU-yudi       (this repository)"
+            echo "soc     sm8475 soc-seed   ${SOC_SEED_REF} (via device feeds)"
+            echo "uefi    uefi-yudi         ${YUDI_UEFI_REF}"
+            echo "profile ${OS_PROFILE} / config ${CONFIG} / prelink ${PRELINK}"
+            echo "cuts    CONFIG_XNU_PONG_WIFI=n, CONFIG_XNU_PONG_BACKLIGHT=n (native in defconfig)"
+            echo
+            echo "=== IPSW extracts (file-level SHA-256) ==="
+          } > collect/summary.txt
+          find UniXNU/out UniXNU/.cache -type d -name ipsw 2>/dev/null | while read -r d; do
+            find "$d" -type f | sort
+          done | while read -r f; do
+            printf '%s  %s  %s bytes\n' "$(shasum -a 256 "$f" | awk '{print $1}')" "$f" "$(stat -f %z "$f")"
+          done >> collect/summary.txt || true
+          {
+            echo
+            echo "=== kernelcache candidates (SHA-256) ==="
+          } >> collect/summary.txt
+          find UniXNU/out UniXNU/.cache -type f -name 'kernelcache*' 2>/dev/null | sort | while read -r f; do
+            printf '%s  %s  %s bytes\n' "$(shasum -a 256 "$f" | awk '{print $1}')" "$f" "$(stat -f %z "$f")"
+          done >> collect/summary.txt || true
+          {
+            echo
+            echo "=== release products (sha256-16, bytes, path) ==="
+          } >> collect/summary.txt
+          if [ -d "UniXNU/out/${BOARD}" ]; then
+            find "UniXNU/out/${BOARD}" -type f \( -name '*.img' -o -name 'kernel.macho' -o -name '*.json' \) | sort | while read -r f; do
+              printf '%s  %12s  %s\n' "$(shasum -a 256 "$f" | cut -c1-16)" "$(stat -f %z "$f")" "$f"
+            done >> collect/summary.txt || true
+          fi
+          {
+            echo
+            echo "=== prelink report lines (from package log) ==="
+            grep -iE 'unresolved|stubbed|loadable|runtime qualification|prelink' "${RUNNER_TEMP}/package.log" 2>/dev/null | tail -40 || echo "(no prelink lines captured)"
+            echo
+            echo "=== package log tail ==="
+          } >> collect/summary.txt
+          tail -200 "${RUNNER_TEMP}/package.log" >> collect/summary.txt 2>/dev/null || true
+          # --- build result + per-step logs, located via status.output ---
+          # The driver's own work dir (status --json "output") is the primary
+          # source; missing dirs/logs are recorded as missing and the summary
+          # is still produced. No bare xargs on possibly-empty input, and no
+          # `head` in a pipefail pipeline (SIGPIPE would fail the step).
+          workdir=""
+          if [ -f "${RUNNER_TEMP}/unixnu-status.json" ]; then
+            workdir="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["output"])' "${RUNNER_TEMP}/unixnu-status.json" 2>/dev/null || true)"
+          fi
+          if [ -n "${workdir}" ] && [ -d "${workdir}" ]; then
+            echo "status.output work dir: ${workdir}" >> collect/summary.txt
+            # build-*.log sitting directly under status.output: capture its tail
+            outlog="$(python3 - "${workdir}" <<'PY2'
+          from pathlib import Path
+          import sys
+          cands = sorted(Path(sys.argv[1]).glob("build-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+          print(cands[0] if cands else "")
+          PY2
+          )"
+            if [ -n "${outlog:-}" ] && [ -f "${outlog}" ]; then
+              echo "build log found under status.output: ${outlog}" >> collect/summary.txt
+              tail -c 400000 "${outlog}" > collect/build-log-tail.txt
+            fi
+            resultjson=""
+            if [ -f "${workdir}/PONG_BUILD_RESULT.json" ]; then
+              resultjson="${workdir}/PONG_BUILD_RESULT.json"
+            fi
+            if [ -n "${resultjson}" ]; then
+              rsize="$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "${resultjson}" 2>/dev/null || echo 0)"
+              if [ "${rsize}" -gt 400000 ]; then
+                echo "PONG_BUILD_RESULT.json: omitted, ${rsize} bytes exceeds the 400000-byte precheck limit (evidence budget 950000)" >> collect/summary.txt
+              else
+                cp "${resultjson}" collect/PONG_BUILD_RESULT.json
+              fi
+            else
+              echo "PONG_BUILD_RESULT.json: missing under status.output" >> collect/summary.txt
+            fi
+            # newest 20 step logs by mtime, selected in python (no xargs/head)
+            python3 - "${workdir}" <<'PY'
+          from pathlib import Path
+          import sys
+          work = Path(sys.argv[1])
+          logs = sorted(work.rglob('logs/*.log'), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+          outdir = Path('collect/step-logs')
+          for f in logs:
+              flat = '__'.join(f.relative_to(work).parts)
+              tail = f.read_bytes()[-200 * 1024:]
+              (outdir / flat).write_bytes(tail)
+          print(f"collected {len(logs)} step logs from {work}")
+          PY
+          else
+            echo "status.output work dir missing or unreadable; step logs recorded as missing" >> collect/summary.txt
+          fi
+          # fallback: a build-*.log at the workspace root, only if the
+          # status.output capture above did not already produce the tail
+          if [ ! -f collect/build-log-tail.txt ]; then
+            buildlog="$(python3 - <<'PY3'
+          from pathlib import Path
+          cands = sorted(Path(".").glob("build-*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+          print(cands[0] if cands else "")
+          PY3
+          )"
+            if [ -n "${buildlog:-}" ] && [ -f "${buildlog}" ]; then
+              echo "build log found: ${buildlog}" >> collect/summary.txt
+              tail -c 400000 "${buildlog}" > collect/build-log-tail.txt
+            else
+              echo "no build-*.log found at workspace root" >> collect/summary.txt
+            fi
+          fi
+          # --- size guard: total < 1 MB, build-log tail is protected ---
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('collect')
+          BUDGET = 950_000
+          def total():
+              return sum(p.stat().st_size for p in root.rglob('*') if p.is_file())
+          # Trim step-logs first (oldest content = files sorted by name, drop whole files),
+          # then ccache tail, then summary; build-log tail only as a last resort.
+          step_logs = sorted((root / 'step-logs').glob('*'), key=lambda p: p.stat().st_mtime)
+          for p in step_logs:
+              if total() <= BUDGET:
+                  break
+              p.unlink()
+          # An oversize result JSON is dropped whole (never truncated and
+          # re-uploaded as if it were still JSON), before the summary is cut.
+          pj = root / 'PONG_BUILD_RESULT.json'
+          if total() > BUDGET and pj.exists():
+              pj.unlink()
+              with open(root / 'summary.txt', 'a') as fh:
+                  fh.write('PONG_BUILD_RESULT.json: dropped by size guard to meet the 950000-byte evidence budget\n')
+          for name in ('summary.txt',):
+              p = root / name
+              if total() > BUDGET and p.exists():
+                  keep = max(0, p.stat().st_size - (total() - BUDGET))
+                  data = p.read_bytes()
+                  p.write_bytes(data[-keep:] if keep else b'[trimmed to budget]\n')
+          p = root / 'build-log-tail.txt'
+          if total() > BUDGET and p.exists():
+              keep = max(0, p.stat().st_size - (total() - BUDGET))
+              data = p.read_bytes()
+              p.write_bytes(data[-keep:] if keep else b'')
+          print('collect total bytes:', total())
+          for p in sorted(root.rglob('*')):
+              if p.is_file():
+                  print(' ', p, p.stat().st_size)
+          PY
+          cat collect/summary.txt
+
+      - name: Upload baseline evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yudi-stage1-candidate-v2-evidence
+          path: collect/
+          if-no-files-found: warn
+          retention-days: 7
