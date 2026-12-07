@@ -260,6 +260,51 @@ jobs:
           print(f"defconfig OK: {config} ({config.stat().st_size} bytes), cuts present")
           PY
 
+      - name: fetch the original kernelcache (kernel component input)
+        run: |
+          set -euo pipefail
+          # Run #1 (47662498832) failed here in substance: the kernel
+          # component (kits/PongPlatform24/build-with-runtime.py,
+          # original_kernelcache()) needs the ORIGINAL 22H374
+          # kernelcache, decompressed, at
+          #   device/apple/ipados18-22H374/components/kernelcache.release.ipad7c.decompressed/kernelcache.release.ipad7c.decompressed
+          # `unixnu build kernel prelink` never fetches it — the fetch
+          # lives in the release deps step, which this compile-only
+          # workflow deliberately does not run. Prepare ONLY that
+          # input with the device repo's own scripts: range-fetch just
+          # the KernelCache member of the pinned restore (no full IPSW
+          # download; the script's docstring prescribes exactly this
+          # use), then LZFSE-decompress it into the expected place.
+          # Nothing is packaged; the IPSW and the kernelcache stay in
+          # the runner workspace and are never committed or uploaded.
+          python3 device/scripts/prepare-ipados18-components.py \
+            --remote --only KernelCache \
+            --output-dir device/apple/ipados18-22H374
+          member="$(python3 - <<'PY'
+          import json, pathlib
+          report = json.loads(pathlib.Path(
+              'device/apple/ipados18-22H374/extraction-progress.json').read_text())
+          for artifact in report['artifacts']:
+              if 'KernelCache' in artifact['components']:
+                  print(artifact['local_path'])
+                  break
+          else:
+              raise SystemExit('KernelCache member missing from extraction report')
+          PY
+          )"
+          echo "extracted KernelCache member: ${member}"
+          python3 device/scripts/decompress-ipados18-kernelcache.py \
+            --im4p "${member}" \
+            --output device/apple/ipados18-22H374/components/kernelcache.release.ipad7c.decompressed/kernelcache.release.ipad7c.decompressed
+          # Input gate: the decompressed original must be byte-identical
+          # to the file-level baseline measured in the verified liuqin
+          # baseline runs (iPadOS 18.7.10 22H374, 48,562,176 bytes).
+          kc=device/apple/ipados18-22H374/components/kernelcache.release.ipad7c.decompressed/kernelcache.release.ipad7c.decompressed
+          ls -l "${kc}"
+          digest="$(shasum -a 256 "${kc}" | awk '{print $1}')"
+          echo "kernelcache.decompressed sha256: ${digest}"
+          test "${digest}" = "aa65c36c486a8b5cb1d7a2d565d1d6b3cc228b3c172f8c69c5da664ee19832cf"
+
       - name: build kernel + prelink ONLY (no package.sh, no release)
         working-directory: device
         env:
