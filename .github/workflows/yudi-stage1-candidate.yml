@@ -296,6 +296,41 @@ jobs:
           python3 device/scripts/decompress-ipados18-kernelcache.py \
             --im4p "${member}" \
             --output device/apple/ipados18-22H374/components/kernelcache.release.ipad7c.decompressed/kernelcache.release.ipad7c.decompressed
+          # The decompress script emits the whole FAT Mach-O
+          # (48,562,204 bytes in Run #2). The baseline input is the
+          # thin arm64 slice alone: the UniXNU driver's own fetch
+          # (scripts/unixnu/ipsw.py, kernelcache(), pinned c96b2997)
+          # cuts the single arm64 slice out of the fat binary before
+          # writing kernelcache.decompressed. Mirror that here —
+          # locally verified: fat header 8 + one fat_arch record 20 =
+          # the exact 28-byte delta; the slice (offset 28, size
+          # 48,562,176) hashes to the baseline value below.
+          python3 - <<'PY'
+          import pathlib, struct
+          kc = pathlib.Path('device/apple/ipados18-22H374/components/'
+                            'kernelcache.release.ipad7c.decompressed/'
+                            'kernelcache.release.ipad7c.decompressed')
+          fat = kc.read_bytes()
+          assert fat[:4] == b'\xca\xfe\xba\xbe', 'decompressed kernelcache is not a fat Mach-O'
+          assert len(fat) >= 8, f'fat file too short for a header: {len(fat)} bytes'
+          count = struct.unpack('>I', fat[4:8])[0]
+          table_end = 8 + 20 * count
+          assert table_end <= len(fat), \
+              f'fat_arch table ({count} entries, ends {table_end}) overruns the file ({len(fat)} bytes)'
+          slices = [struct.unpack('>5I', fat[8 + 20 * i:28 + 20 * i]) for i in range(count)]
+          arm64 = [s for s in slices if s[0] == 0x0100000c]
+          assert len(arm64) == 1, f'expected exactly one arm64 slice, found {len(arm64)}'
+          _, _, offset, size, _ = arm64[0]
+          assert size > 0, 'arm64 slice is empty'
+          assert offset >= table_end, \
+              f'arm64 slice offset {offset} points into the fat header/table (ends {table_end})'
+          assert offset + size <= len(fat), \
+              f'arm64 slice [{offset}, {offset + size}) overruns the file ({len(fat)} bytes)'
+          thin = fat[offset:offset + size]
+          assert thin[:4] == b'\xcf\xfa\xed\xfe', 'arm64 slice is not a 64-bit Mach-O'
+          kc.write_bytes(thin)
+          print(f'fat {len(fat)} bytes -> arm64 slice {len(thin)} bytes at offset {offset}')
+          PY
           # Input gate: the decompressed original must be byte-identical
           # to the file-level baseline measured in the verified liuqin
           # baseline runs (iPadOS 18.7.10 22H374, 48,562,176 bytes).
